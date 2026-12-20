@@ -1028,7 +1028,7 @@ footer svg {
     margin-top: 27px;
   }
   .room-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .party-column {
     display: grid;
@@ -1249,6 +1249,7 @@ footer svg {
     min-height: 44px;
   }
   .player-controls input {
+    width: 0;
     height: 44px;
     appearance: none;
     background: transparent;
