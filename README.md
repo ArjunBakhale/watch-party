@@ -17,7 +17,7 @@ For development, run `npm start` and `npm run dev` in separate terminals; Vite f
 ## Video sources
 
 - Videos load directly from the source in each viewer's browser. There is no video upload, server-side fetching, video proxy, torrent client, or streaming-site integration.
-- Local files never leave the device. Each viewer selects the same cut. Duration mismatches greater than two seconds block playback; equal duration alone cannot verify identical content.
+- Local files never leave the device. Each viewer selects the same cut; every file selection resets the timeline and both viewers' readiness. Click Ready only after both have selected their files. Duration mismatches greater than two seconds block playback; equal duration alone cannot verify identical content.
 - Use videos you have permission to watch. HTTPS is required for shared URLs. Webpage URLs, DRM content, and live HLS are not supported. On-demand HLS requires CORS on the playlist, segments, and any keys.
 - H.264/AAC MP4 is the most portable option for Firefox and Chrome on Mac. Codec support depends on the OS/browser. HLS uses hls.js where supported, with native playback as fallback.
 - Signed URLs are shared with the other person in the room. Do not paste URLs containing credentials or secrets. Third-party hosts see the viewers' IP addresses.

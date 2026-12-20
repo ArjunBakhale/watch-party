@@ -143,7 +143,9 @@ function App() {
     const file = event.target.files?.[0];
     if (!file) return;
     setLocalFile({ url: URL.createObjectURL(file), name: file.name });
-    if (stateRef.current?.media?.type !== 'local') chooseMedia({ type: 'local' });
+    // A file selection starts a new screening, including when replacing a local movie.
+    // The second viewer's selection also resets readiness so both confirm the final pair.
+    chooseMedia({ type: 'local' });
     event.target.value = '';
   }
   async function ready() {
