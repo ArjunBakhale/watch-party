@@ -33,6 +33,7 @@ export function getPlayerSurfaceProps({
         (event.key === "ArrowLeft" || event.key === "ArrowRight")
       ) {
         event.preventDefault();
+        if (event.repeat) return;
         const offset = event.key === "ArrowLeft" ? -10 : 10;
         control("seek", Math.max(0, Math.min(duration, time + offset)));
       }

@@ -72,6 +72,20 @@ test("arrow shortcuts request a shared ten-second seek clamped to the movie", ()
   assert.deepEqual(end.commands, [["seek", 60]]);
 });
 
+test("holding a seek arrow does not queue duplicate shared seeks", () => {
+  for (const [key, position] of [
+    ["ArrowLeft", 7.5],
+    ["ArrowRight", 27.5],
+  ]) {
+    const { commands, press } = player({ time: 17.5 });
+    assert.equal(press(key), true);
+    assert.equal(press(key, { repeat: true }), true);
+    assert.deepEqual(commands, [["seek", position]]);
+    assert.equal(press(key), true);
+    assert.deepEqual(commands, [["seek", position], ["seek", position]]);
+  }
+});
+
 test("player shortcuts leave native controls and modifier keys alone", () => {
   const { commands, press } = player();
   for (const target of [
