@@ -25,8 +25,8 @@ test("disconnect pauses at the last viewed frame, not the old play anchor", () =
 
 test("a rejoined viewer follows the fresh shared pause and seek position", () => {
   const video = player();
-  pausePlayback(video, 32.288, true);
-  assert.equal(video.currentTime, 32.283); // Within the normal correction tolerance.
+  pausePlayback(video, 32.412, true);
+  assert.equal(video.currentTime, 32.412);
   pausePlayback(video, 42, true);
   assert.equal(video.currentTime, 42);
   assert.equal(video.paused, true);
