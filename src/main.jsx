@@ -28,6 +28,7 @@ import { io } from "socket.io-client";
 import Hls from "hls.js";
 import { pausePlayback, playbackStatus } from "./playback.js";
 import { createRoomLiveness, ROOM_ACK_TIMEOUT_MS } from "./room-liveness.js";
+import { createServerClock } from "./server-clock.js";
 import "@devin/ds-kit/styles.css";
 import "./style.css";
 
@@ -36,6 +37,7 @@ const DEMO =
   "https://media.w3.org/2010/05/bunny/trailer.mp4?same-scene-browser-qa=1";
 const socket = io({ autoConnect: false });
 const CONNECTION_ERROR = "Connection interrupted. Reconnecting…";
+const clock = createServerClock();
 const formatTime = (seconds) => {
   if (!Number.isFinite(seconds)) return "0:00";
   const s = Math.max(0, Math.floor(seconds));
@@ -68,9 +70,7 @@ function App() {
     stageRef = useRef(null),
     fileRef = useRef(null),
     chatEnd = useRef(null);
-  const offset = useRef(0),
-    clockBest = useRef(Infinity),
-    statusRef = useRef(""),
+  const statusRef = useRef(""),
     mediaRevisionRef = useRef(null),
     preparing = useRef(false);
   const joinName = useRef("");
@@ -106,12 +106,28 @@ function App() {
     }
   }
   useEffect(() => {
+    function sampleClock() {
+      if (!socket.connected) return;
+      const finish = clock.startSample();
+      socket.timeout(3000).emit("clock", (err, serverTime) => {
+        if (err) return;
+        const rtt = finish(serverTime);
+        if (rtt !== null) setLatency(rtt);
+      });
+    }
+    function revalidateClock() {
+      clock.invalidate();
+      sampleClock();
+    }
+    function onVisibilityChange() {
+      if (document.visibilityState === "visible") revalidateClock();
+    }
     function join() {
       joinedRef.current = false;
       liveness.invalidate();
       const acknowledge = liveness.startAcknowledgment();
       statusRef.current = "";
-      clockBest.current = Infinity;
+      revalidateClock();
       socket.emit(
         "join",
         {
@@ -140,6 +156,7 @@ function App() {
     function disconnect() {
       joinedRef.current = false;
       liveness.invalidate();
+      clock.invalidate();
       setConnected(false);
       videoRef.current?.pause();
       statusRef.current = "";
@@ -156,22 +173,13 @@ function App() {
       setError(CONNECTION_ERROR);
       setJoining(false);
     });
-    const clock = () => {
-      if (!socket.connected) return;
-      const start = Date.now();
-      socket.timeout(3000).emit("clock", (err, serverTime) => {
-        if (err) return;
-        const rtt = Date.now() - start;
-        setLatency(rtt);
-        if (rtt < clockBest.current) {
-          clockBest.current = rtt;
-          offset.current = serverTime - (start + Date.now()) / 2;
-        }
-      });
-    };
-    const timer = setInterval(clock, 2000);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    const timer = setInterval(sampleClock, 2000);
     return () => {
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      liveness.invalidate();
+      clock.invalidate();
       socket.removeAllListeners();
       socket.disconnect();
     };
@@ -250,7 +258,8 @@ function App() {
       if (!current.playing || !unlockedRef.current) {
         pausePlayback(video, current.position, true);
       } else {
-        const serverNow = Date.now() + offset.current;
+        const serverNow = clock.serverNow();
+        if (serverNow === null) return;
         const target =
           current.position + Math.max(0, serverNow - current.anchor) / 1000;
         if (serverNow < current.anchor) {
@@ -687,7 +696,7 @@ function App() {
                     <Wifi size={13} />
                     {latency === null
                       ? "Connecting"
-                      : `${latency} ms round trip`}
+                      : `${Math.round(latency)} ms round trip`}
                   </span>
                 </div>
                 {mediaError && (
