@@ -1190,6 +1190,7 @@ footer svg {
     height: 52px;
   }
   .player {
+    width: 100%;
     min-height: 240px;
   }
   .player video {
