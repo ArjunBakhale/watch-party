@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { io } from "socket.io-client";
 import Hls from "hls.js";
+import { pausePlayback } from "./playback.js";
 import "@devin/ds-kit/styles.css";
 import "./style.css";
 
@@ -33,6 +34,7 @@ setTheme("dark");
 const DEMO =
   "https://media.w3.org/2010/05/bunny/trailer.mp4?same-scene-browser-qa=1";
 const socket = io({ autoConnect: false });
+const CONNECTION_ERROR = "Connection interrupted. Reconnecting…";
 const formatTime = (seconds) => {
   if (!Number.isFinite(seconds)) return "0:00";
   const s = Math.max(0, Math.floor(seconds));
@@ -47,6 +49,7 @@ function App() {
     memberRef = useRef(null);
   const [connected, setConnected] = useState(false),
     [joining, setJoining] = useState(false);
+  const joinedRef = useRef(false);
   const [error, setError] = useState(""),
     [mediaError, setMediaError] = useState("");
   const [url, setUrl] = useState(""),
@@ -79,7 +82,7 @@ function App() {
   function reportStatus(changes = {}) {
     const current = stateRef.current,
       video = videoRef.current;
-    if (!current || !socket.connected || !video) return;
+    if (!current || !joinedRef.current || !video) return;
     const info = {
       revision: current.revision,
       ready:
@@ -98,7 +101,6 @@ function App() {
   }
   useEffect(() => {
     function join() {
-      setConnected(true);
       statusRef.current = "";
       clockBest.current = Infinity;
       socket.emit(
@@ -119,11 +121,15 @@ function App() {
           memberRef.current = result.memberId;
           setMemberId(result.memberId);
           applyState(result.state);
+          joinedRef.current = true;
+          setConnected(true);
+          setError((previous) => previous === CONNECTION_ERROR ? "" : previous);
           reportStatus();
         },
       );
     }
     function disconnect() {
+      joinedRef.current = false;
       setConnected(false);
       videoRef.current?.pause();
       statusRef.current = "";
@@ -135,7 +141,7 @@ function App() {
       setChat((previous) => [...previous.slice(-99), msg]),
     );
     socket.on("connect_error", () => {
-      setError("Connection interrupted. Reconnecting…");
+      setError(CONNECTION_ERROR);
       setJoining(false);
     });
     const clock = () => {
@@ -211,14 +217,8 @@ function App() {
       const video = videoRef.current,
         current = stateRef.current;
       if (!video || !current || preparing.current) return;
-      if (!socket.connected || !current.playing || !unlockedRef.current) {
-        if (!video.paused) video.pause();
-        if (
-          video.readyState >= 1 &&
-          Math.abs(video.currentTime - current.position) > 0.15
-        )
-          video.currentTime = current.position;
-        video.playbackRate = 1;
+      if (!joinedRef.current || !current.playing || !unlockedRef.current) {
+        pausePlayback(video, current.position, joinedRef.current);
       } else {
         const serverNow = Date.now() + offset.current;
         const target =
