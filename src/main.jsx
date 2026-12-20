@@ -341,6 +341,7 @@ function App() {
     socket.connect();
   }
   function chooseMedia(media) {
+    if (!hasFreshRoom()) return;
     setError("");
     socket.timeout(5000).emit("media", media, (err, result) => {
       if (err) setError("Could not reach the room. Try again.");
@@ -348,6 +349,7 @@ function App() {
     });
   }
   function selectFile(event) {
+    if (!hasFreshRoom()) return;
     const file = event.target.files?.[0];
     if (!file) return;
     setLocalFile({ url: URL.createObjectURL(file), name: file.name });
