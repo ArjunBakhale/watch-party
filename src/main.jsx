@@ -8,7 +8,7 @@ import '@devin/ds-kit/styles.css';
 import './style.css';
 
 setTheme('dark');
-const DEMO = 'https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4';
+const DEMO = 'https://media.w3.org/2010/05/bunny/trailer.mp4?same-scene-browser-qa=1';
 const socket = io({ autoConnect: false });
 const formatTime = seconds => {
   if (!Number.isFinite(seconds)) return '0:00';
