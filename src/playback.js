@@ -72,7 +72,7 @@ export function reportBuffering(video, report, schedule = setTimeout) {
     // Let it settle locally; still gate a persistent decode stall after one second.
   }, 1000);
 }
-export function pausePlayback(video, position, connected, tolerance = 0.15) {
+export function pausePlayback(video, position, connected, tolerance = 0.01) {
   if (!video.paused) video.pause();
   // The last snapshot may only contain the original play anchor while offline.
   if (
