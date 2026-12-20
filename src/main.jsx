@@ -27,12 +27,12 @@ import {
 } from "lucide-react";
 import { io } from "socket.io-client";
 import Hls from "hls.js";
+import { syncPlayback, reportBuffering } from "./playback.js";
 import {
   getPlayerSurfaceProps,
   setPlayerVolume,
   togglePlayerFullscreen,
 } from "./player-controls.js";
-import { pausePlayback } from "./playback.js";
 import { createServerClock } from "./server-clock.js";
 import "@devin/ds-kit/styles.css";
 import "./style.css";
@@ -80,9 +80,12 @@ function App() {
   const statusRef = useRef(""),
     preparing = useRef(false);
   const joinName = useRef("");
+  const playbackTick = useRef(() => {}),
+    bufferingTimer = useRef(null);
 
   function applyState(next) {
     stateRef.current = next;
+    playbackTick.current();
     setState(next);
     initialRoom.current = next.id;
     history.replaceState(null, "", `?room=${encodeURIComponent(next.id)}`);
@@ -106,6 +109,20 @@ function App() {
       statusRef.current = key;
       socket.emit("status", info);
     }
+  }
+  function settled() {
+    clearTimeout(bufferingTimer.current);
+    bufferingTimer.current = null;
+    reportStatus();
+  }
+  function waiting() {
+    const video = videoRef.current;
+    if (!video || !unlockedRef.current) return;
+    clearTimeout(bufferingTimer.current);
+    bufferingTimer.current = reportBuffering(video, () => {
+      bufferingTimer.current = null;
+      reportStatus({ ready: true, buffering: true });
+    });
   }
   useEffect(() => {
     function sampleClock() {
@@ -147,7 +164,9 @@ function App() {
           applyState(result.state);
           joinedRef.current = true;
           setConnected(true);
-          setError((previous) => previous === CONNECTION_ERROR ? "" : previous);
+          setError((previous) =>
+            previous === CONNECTION_ERROR ? "" : previous,
+          );
           reportStatus();
         },
       );
@@ -186,6 +205,8 @@ function App() {
     const video = videoRef.current;
     if (!video) return;
     video.pause();
+    clearTimeout(bufferingTimer.current);
+    bufferingTimer.current = null;
     setMetadata(false);
     setMediaError("");
     setUnlocked(false);
@@ -228,44 +249,38 @@ function App() {
   );
 
   useEffect(() => {
+    let startTimer;
     const tick = () => {
+      clearTimeout(startTimer);
       const video = videoRef.current,
         current = stateRef.current;
       if (!video || !current || preparing.current) return;
-      if (!joinedRef.current || !current.playing || !unlockedRef.current) {
-        pausePlayback(video, current.position, joinedRef.current);
-      } else {
-        const serverNow = clock.serverNow();
-        if (serverNow === null) return;
-        const target =
-          current.position + Math.max(0, serverNow - current.anchor) / 1000;
-        if (serverNow < current.anchor) {
-          if (!video.paused) video.pause();
-          return;
-        }
-        if (video.readyState >= 1 && Math.abs(video.currentTime - target) > 0.4)
-          video.currentTime = Math.min(target, video.duration || target);
-        else
-          video.playbackRate =
-            Math.abs(target - video.currentTime) > 0.08
-              ? target > video.currentTime
-                ? 1.03
-                : 0.97
-              : 1;
-        if (video.paused && !video.ended)
-          video.play().catch(() => {
-            unlockedRef.current = false;
-            setUnlocked(false);
-            setMediaError(
-              "Your browser needs a click. Select “Ready to watch” to enable playback.",
-            );
-            reportStatus({ ready: false, buffering: false });
-          });
-      }
+      const delay = syncPlayback(
+        video,
+        current,
+        clock.serverNow(),
+        unlockedRef.current,
+        () => {
+          unlockedRef.current = false;
+          setUnlocked(false);
+          setMediaError(
+            "Your browser needs a click. Select “Ready to watch” to enable playback.",
+          );
+          reportStatus({ ready: false, buffering: false });
+        },
+        joinedRef.current,
+      );
+      if (delay !== null) startTimer = setTimeout(tick, Math.max(1, delay));
       setTime(video.currentTime || 0);
     };
+    playbackTick.current = tick;
     const interval = setInterval(tick, 100);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      clearTimeout(startTimer);
+      clearTimeout(bufferingTimer.current);
+      playbackTick.current = () => {};
+    };
   }, []);
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -384,20 +399,36 @@ function App() {
             <section className="landing-copy">
               <p className="eyebrow">
                 <span />
-                {initialRoom.current ? "YOUR INVITATION" : "MOVIE NIGHT, NO DISTANCE"}
+                {initialRoom.current
+                  ? "YOUR INVITATION"
+                  : "MOVIE NIGHT, NO DISTANCE"}
               </p>
               <h1>
                 {initialRoom.current ? (
-                  <>Your seat<br /><em>is saved.</em></>
+                  <>
+                    Your seat
+                    <br />
+                    <em>is saved.</em>
+                  </>
                 ) : (
-                  <>Your place.<br />Their place.<br /><em>Same scene.</em></>
+                  <>
+                    Your place.
+                    <br />
+                    Their place.
+                    <br />
+                    <em>Same scene.</em>
+                  </>
                 )}
               </h1>
               <p className="intro">
                 {initialRoom.current ? (
                   "Join your person’s movie night. Pick a name to take your seat."
                 ) : (
-                  <>For the nights you can’t share a couch.<br />Press play together. Stay in the moment.</>
+                  <>
+                    For the nights you can’t share a couch.
+                    <br />
+                    Press play together. Stay in the moment.
+                  </>
                 )}
               </p>
               <form className="entry-form" onSubmit={enter}>
@@ -540,20 +571,10 @@ function App() {
                       setMetadata(true);
                       reportStatus();
                     }}
-                    onCanPlay={() => reportStatus({ buffering: false })}
-                    onWaiting={() =>
-                      reportStatus({
-                        ready: unlockedRef.current,
-                        buffering: unlockedRef.current,
-                      })
-                    }
-                    onSeeking={() =>
-                      reportStatus({
-                        ready: unlockedRef.current,
-                        buffering: unlockedRef.current,
-                      })
-                    }
-                    onSeeked={() => reportStatus()}
+                    onCanPlay={settled}
+                    onWaiting={waiting}
+                    onSeeking={waiting}
+                    onSeeked={settled}
                     onEnded={() => control("pause")}
                     onError={() => {
                       if (source) {
@@ -566,12 +587,16 @@ function App() {
                     aria-label="Shared movie"
                   />
                   {!source && (
-                    <div className={`player-empty${state.media?.type === "local" ? " needs-copy" : ""}`}>
+                    <div
+                      className={`player-empty${state.media?.type === "local" ? " needs-copy" : ""}`}
+                    >
                       <div className="film-icon">
                         <Clapperboard size={35} />
                       </div>
                       <h2>
-                        {state.media?.type === "local" ? "Bring your copy." : "The best seat is next to you."}
+                        {state.media?.type === "local"
+                          ? "Bring your copy."
+                          : "The best seat is next to you."}
                       </h2>
                       <p>
                         {state.media?.type === "local"
@@ -579,30 +604,45 @@ function App() {
                           : "Add a movie below. We’ll take care of the timing."}
                       </p>
                       {state.media?.type === "local" ? (
-                        <Button onClick={() => fileRef.current?.click()} disabled={!connected}>
-                          <FileVideo size={17} />Choose your copy
+                        <Button
+                          onClick={() => fileRef.current?.click()}
+                          disabled={!connected}
+                        >
+                          <FileVideo size={17} />
+                          Choose your copy
                         </Button>
-                      ) : <span>YOUR MOVIE GOES HERE</span>}
+                      ) : (
+                        <span>YOUR MOVIE GOES HERE</span>
+                      )}
                     </div>
                   )}
                   {source && !unlocked && (
                     <div className="ready-overlay">
-                      <Button onClick={ready} disabled={!metadata || waitingForCopy || !connected}>
+                      <Button
+                        onClick={ready}
+                        disabled={!metadata || waitingForCopy || !connected}
+                      >
                         {metadata && !waitingForCopy ? (
                           <Play size={17} />
                         ) : (
                           <LoaderCircle className="spin" size={17} />
                         )}{" "}
-                        {!metadata ? "Loading your video…" : waitingForCopy ? "Waiting for their copy…" : "Ready to watch"}
+                        {!metadata
+                          ? "Loading your video…"
+                          : waitingForCopy
+                            ? "Waiting for their copy…"
+                            : "Ready to watch"}
                       </Button>
                       <p>
-                        {!metadata ? "Getting your video ready on this device." : waitingForCopy
-                          ? "Your copy is loaded. Once they choose theirs, you can both get ready."
-                          : playQueued
-                            ? "Play is queued. Your click starts the movie for both of you."
-                            : state.media?.type === "local"
-                              ? "Both copies loaded. Each click Ready, then press Play together."
-                              : "This link loads for both of you. Each click Ready, then press Play together."}
+                        {!metadata
+                          ? "Getting your video ready on this device."
+                          : waitingForCopy
+                            ? "Your copy is loaded. Once they choose theirs, you can both get ready."
+                            : playQueued
+                              ? "Play is queued. Your click starts the movie for both of you."
+                              : state.media?.type === "local"
+                                ? "Both copies loaded. Each click Ready, then press Play together."
+                                : "This link loads for both of you. Each click Ready, then press Play together."}
                       </p>
                     </div>
                   )}
@@ -611,10 +651,17 @@ function App() {
                       <LoaderCircle size={14} className="spin" />
                       <span>
                         {playQueued ? "Play queued" : state.gate}
-                        {playQueued && <small>The movie starts when both of you are ready.</small>}
+                        {playQueued && (
+                          <small>
+                            The movie starts when both of you are ready.
+                          </small>
+                        )}
                       </span>
                       {playQueued && (
-                        <button className="cancel-queue" onClick={() => control("pause")}>
+                        <button
+                          className="cancel-queue"
+                          onClick={() => control("pause")}
+                        >
                           Cancel queued play
                         </button>
                       )}
@@ -624,9 +671,19 @@ function App() {
                     <button
                       className="icon-control main-play"
                       aria-label={
-                        playQueued ? "Cancel queued play" : state.desired ? "Pause together" : "Play together"
+                        playQueued
+                          ? "Cancel queued play"
+                          : state.desired
+                            ? "Pause together"
+                            : "Play together"
                       }
-                      title={playQueued ? "Cancel queued play" : state.desired ? "Pause together" : "Play together"}
+                      title={
+                        playQueued
+                          ? "Cancel queued play"
+                          : state.desired
+                            ? "Pause together"
+                            : "Play together"
+                      }
                       disabled={!canControl}
                       onClick={() => control(state.desired ? "pause" : "play")}
                     >
@@ -653,7 +710,15 @@ function App() {
                       step="0.1"
                       value={Math.min(time, state.duration || 0)}
                       disabled={!canControl || !state.duration}
-                      onChange={(e) => control("seek", Number(e.target.value))}
+                      onChange={(e) => {
+                        const position = Number(e.target.value);
+                        // Keep the controlled range at the user's choice while
+                        // the server round trip is pending. Otherwise React can
+                        // restore/round the old time between input and change,
+                        // sending a second seek that undoes the first one.
+                        setTime(position);
+                        control("seek", position);
+                      }}
                     />
                     <span className="time duration">
                       {formatTime(state.duration)}
