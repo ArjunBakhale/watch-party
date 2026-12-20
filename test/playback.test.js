@@ -150,6 +150,23 @@ test("the controller preserves the offline frame but follows locked connected se
   assert.equal(media.currentTime, state.position);
 });
 
+test("an unsampled clock skips only active projection, never pause or offline handling", () => {
+  const media = video(32.283);
+  media.paused = false;
+  media.playbackRate = 1.03;
+  const state = { position: 7.598, anchor: 1000, playing: true };
+  syncPlayback(media, state, null, true);
+  assert.equal(media.currentTime, 32.283);
+  assert.equal(media.paused, false);
+  assert.equal(media.playbackRate, 1.03);
+  syncPlayback(media, state, null, true, undefined, false);
+  assert.equal(media.currentTime, 32.283);
+  assert.equal(media.paused, true);
+  assert.equal(media.playbackRate, 1);
+  syncPlayback(media, { ...state, playing: false }, null, true);
+  assert.equal(media.currentTime, state.position);
+});
+
 test("pausing a pending play does not revoke browser playback permission", async () => {
   const media = video();
   media.play = () =>

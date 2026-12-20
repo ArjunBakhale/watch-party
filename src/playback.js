@@ -9,11 +9,17 @@ export function syncPlayback(
   connected = true,
 ) {
   const scheduled =
-    connected && enabled && current.playing && serverNow < current.anchor;
+    connected &&
+    enabled &&
+    current.playing &&
+    serverNow !== null &&
+    serverNow < current.anchor;
   if (!connected || !enabled || !current.playing || scheduled) {
     pausePlayback(video, current.position, connected, 0.005);
     return scheduled ? current.anchor - serverNow : null;
   } else {
+    // Clock confidence is needed only for projection, not pause/offline handling.
+    if (serverNow === null) return null;
     // Let the decoder finish the requested seek instead of moving its target
     // on every tick while network/decoding is still catching up.
     if (video.seeking) return null;
