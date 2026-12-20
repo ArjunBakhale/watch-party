@@ -81,3 +81,21 @@ test("disconnect and locked playback pause locally and restore normal rate", () 
   assert.equal(media.paused, true);
   assert.equal(media.playbackRate, 1);
 });
+
+test("pausing a pending play does not revoke browser playback permission", async () => {
+  const media = video();
+  media.play = () =>
+    Promise.reject(Object.assign(new Error("Paused"), { name: "AbortError" }));
+  let blocked = false;
+  syncPlayback(
+    media,
+    { position: 10, anchor: 1000, playing: true },
+    1000,
+    true,
+    () => {
+      blocked = true;
+    },
+  );
+  await Promise.resolve();
+  assert.equal(blocked, false);
+});

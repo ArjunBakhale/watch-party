@@ -591,7 +591,15 @@ function App() {
                       step="0.1"
                       value={Math.min(time, state.duration || 0)}
                       disabled={!canControl || !state.duration}
-                      onChange={(e) => control("seek", Number(e.target.value))}
+                      onChange={(e) => {
+                        const position = Number(e.target.value);
+                        // Keep the controlled range at the user's choice while
+                        // the server round trip is pending. Otherwise React can
+                        // restore/round the old time between input and change,
+                        // sending a second seek that undoes the first one.
+                        setTime(position);
+                        control("seek", position);
+                      }}
                     />
                     <span className="time duration">
                       {formatTime(state.duration)}

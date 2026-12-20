@@ -32,7 +32,11 @@ export function syncPlayback(
             ? 1.03
             : 0.97
           : 1;
-    if (video.paused && !video.ended) video.play().catch(onBlocked);
+    if (video.paused && !video.ended)
+      video.play().catch((error) => {
+        // pause()/load() intentionally cancel an outstanding play promise.
+        if (error.name !== "AbortError") onBlocked(error);
+      });
   }
   return null;
 }
