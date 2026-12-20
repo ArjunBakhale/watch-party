@@ -89,9 +89,9 @@ test("holding a seek arrow does not queue duplicate shared seeks", () => {
 
 test("a paused movie applies a one-step timeline seek in either direction", () => {
   const video = { paused: true, readyState: 4, currentTime: 9.8 };
-  pausePlayback(video, 9.9);
+  pausePlayback(video, 9.9, true);
   assert.equal(video.currentTime, 9.9);
-  pausePlayback(video, 9.8);
+  pausePlayback(video, 9.8, true);
   assert.equal(video.currentTime, 9.8);
 });
 
@@ -109,7 +109,7 @@ test("paused playback does not keep seeking when video time is rounded", () => {
       time = Math.round(position * 500) / 500;
     },
   };
-  for (let tick = 0; tick < 3; tick++) pausePlayback(video, 9.901);
+  for (let tick = 0; tick < 3; tick++) pausePlayback(video, 9.901, true);
   assert.deepEqual(writes, [9.901]);
 });
 
