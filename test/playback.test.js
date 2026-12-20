@@ -56,6 +56,19 @@ test("do not retarget an in-flight seek while the playing target advances", () =
   assert.equal(media.currentTime, 60);
 });
 
+test("moderate decoder drift converges without repeated correction seeks", () => {
+  const media = video(10);
+  media.paused = false;
+  const state = { position: 10, anchor: 1000, playing: true };
+  syncPlayback(media, state, 1500, true);
+  assert.equal(media.currentTime, 10);
+  assert.ok(media.playbackRate > 1 && media.playbackRate <= 1.08);
+  media.currentTime = 11;
+  syncPlayback(media, state, 1500, true);
+  assert.equal(media.currentTime, 11);
+  assert.ok(media.playbackRate < 1 && media.playbackRate >= 0.92);
+});
+
 test("cached correction seeks do not gate, but real missing media still does", () => {
   const media = video();
   media.seeking = true;
