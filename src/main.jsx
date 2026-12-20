@@ -27,7 +27,13 @@ import {
 } from "lucide-react";
 import { io } from "socket.io-client";
 import Hls from "hls.js";
-import { syncPlayback, reportBuffering } from "./playback.js";
+import {
+  syncPlayback,
+  reportBuffering,
+  pausePlayback,
+  playbackStatus,
+} from "./playback.js";
+import { createRoomLiveness, ROOM_ACK_TIMEOUT_MS } from "./room-liveness.js";
 import {
   getPlayerSurfaceProps,
   setPlayerVolume,
@@ -78,10 +84,17 @@ function App() {
     fileRef = useRef(null),
     chatEnd = useRef(null);
   const statusRef = useRef(""),
+    mediaRevisionRef = useRef(null),
     preparing = useRef(false);
   const joinName = useRef("");
   const playbackTick = useRef(() => {}),
     bufferingTimer = useRef(null);
+  const livenessRef = useRef(null);
+  const liveness = (livenessRef.current ??= createRoomLiveness());
+
+  function hasFreshRoom() {
+    return joinedRef.current && socket.connected && liveness.isFresh();
+  }
 
   function applyState(next) {
     stateRef.current = next;
@@ -93,17 +106,15 @@ function App() {
   function reportStatus(changes = {}) {
     const current = stateRef.current,
       video = videoRef.current;
-    if (!current || !joinedRef.current || !video) return;
-    const info = {
-      revision: current.revision,
-      ready:
-        unlockedRef.current &&
-        video.readyState >= 3 &&
-        Number.isFinite(video.duration),
-      buffering: unlockedRef.current && video.readyState < 3,
-      duration: Number.isFinite(video.duration) ? video.duration : null,
-      ...changes,
-    };
+    if (!current || !hasFreshRoom() || !video) return;
+    const info = playbackStatus(
+      video,
+      current.revision,
+      mediaRevisionRef.current,
+      unlockedRef.current,
+      changes,
+    );
+    if (!info) return;
     const key = JSON.stringify(info);
     if (key !== statusRef.current) {
       statusRef.current = key;
@@ -142,6 +153,9 @@ function App() {
       if (document.visibilityState === "visible") revalidateClock();
     }
     function join() {
+      joinedRef.current = false;
+      liveness.invalidate();
+      const acknowledge = liveness.startAcknowledgment();
       statusRef.current = "";
       revalidateClock();
       socket.emit(
@@ -161,7 +175,7 @@ function App() {
           sessionStorage.setItem(`seat:${result.state.id}`, result.token);
           memberRef.current = result.memberId;
           setMemberId(result.memberId);
-          applyState(result.state);
+          if (acknowledge() || !stateRef.current) applyState(result.state);
           joinedRef.current = true;
           setConnected(true);
           setError((previous) =>
@@ -173,6 +187,7 @@ function App() {
     }
     function disconnect() {
       joinedRef.current = false;
+      liveness.invalidate();
       clock.invalidate();
       setConnected(false);
       videoRef.current?.pause();
@@ -180,7 +195,9 @@ function App() {
     }
     socket.on("connect", join);
     socket.on("disconnect", disconnect);
-    socket.on("state", applyState);
+    socket.on("state", (next) => {
+      if (hasFreshRoom()) applyState(next);
+    });
     socket.on("chat", (msg) =>
       setChat((previous) => [...previous.slice(-99), msg]),
     );
@@ -193,6 +210,7 @@ function App() {
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      liveness.invalidate();
       clock.invalidate();
       socket.removeAllListeners();
       socket.disconnect();
@@ -214,6 +232,7 @@ function App() {
     statusRef.current = "";
     let hls;
     if (source) {
+      mediaRevisionRef.current = state?.revision;
       if (/\.m3u8(?:[?#]|$)/i.test(source) && Hls.isSupported()) {
         hls = new Hls({ enableWorker: true });
         hls.loadSource(source);
@@ -235,6 +254,7 @@ function App() {
       video.load();
     }
     return () => {
+      mediaRevisionRef.current = null;
       hls?.destroy();
       video.pause();
       video.removeAttribute("src");
@@ -249,18 +269,35 @@ function App() {
   );
 
   useEffect(() => {
+    const requestSnapshot = (reply) =>
+      socket.timeout(ROOM_ACK_TIMEOUT_MS).emit("snapshot", null, reply);
+    const acceptSnapshot = (next) => {
+      applyState(next);
+      reportStatus();
+    };
     let startTimer;
     const tick = () => {
       clearTimeout(startTimer);
+      const fresh =
+        joinedRef.current &&
+        socket.connected &&
+        liveness.tick(requestSnapshot, acceptSnapshot);
       const video = videoRef.current,
         current = stateRef.current;
-      if (!video || !current || preparing.current) return;
+      if (!video || !current) return;
+      if (!fresh) {
+        pausePlayback(video, current.position, false);
+        setTime(video.currentTime || 0);
+        return;
+      }
+      if (preparing.current) return;
       const delay = syncPlayback(
         video,
         current,
         clock.serverNow(),
         unlockedRef.current,
         () => {
+          if (!hasFreshRoom()) return;
           unlockedRef.current = false;
           setUnlocked(false);
           setMediaError(
@@ -268,7 +305,6 @@ function App() {
           );
           reportStatus({ ready: false, buffering: false });
         },
-        joinedRef.current,
       );
       if (delay !== null) startTimer = setTimeout(tick, Math.max(1, delay));
       setTime(video.currentTime || 0);
@@ -305,6 +341,7 @@ function App() {
     socket.connect();
   }
   function chooseMedia(media) {
+    if (!hasFreshRoom()) return;
     setError("");
     socket.timeout(5000).emit("media", media, (err, result) => {
       if (err) setError("Could not reach the room. Try again.");
@@ -312,6 +349,10 @@ function App() {
     });
   }
   function selectFile(event) {
+    if (!hasFreshRoom()) {
+      event.target.value = "";
+      return;
+    }
     const file = event.target.files?.[0];
     if (!file) return;
     setLocalFile({ url: URL.createObjectURL(file), name: file.name });
@@ -322,7 +363,7 @@ function App() {
   }
   async function ready() {
     const video = videoRef.current;
-    if (!video || !metadata) return;
+    if (!video || !metadata || !hasFreshRoom()) return;
     preparing.current = true;
     setMediaError("");
     try {
@@ -340,7 +381,7 @@ function App() {
     }
   }
   function control(action, position) {
-    if (!connected) return;
+    if (!connected || !hasFreshRoom()) return;
     socket.emit("control", { action, position, revision: state.revision });
   }
   async function invite() {
