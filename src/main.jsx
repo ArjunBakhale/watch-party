@@ -14,6 +14,7 @@ import {
   LoaderCircle,
   Maximize,
   MessageCircle,
+  Minimize,
   Pause,
   Play,
   Send,
@@ -26,6 +27,11 @@ import {
 } from "lucide-react";
 import { io } from "socket.io-client";
 import Hls from "hls.js";
+import {
+  getPlayerSurfaceProps,
+  setPlayerVolume,
+  togglePlayerFullscreen,
+} from "./player-controls.js";
 import "@devin/ds-kit/styles.css";
 import "./style.css";
 
@@ -56,6 +62,8 @@ function App() {
   const [metadata, setMetadata] = useState(false),
     [time, setTime] = useState(0);
   const [muted, setMuted] = useState(false),
+    [volume, setVolume] = useState(1),
+    [fullscreen, setFullscreen] = useState(false),
     [latency, setLatency] = useState(null);
   const [copied, setCopied] = useState(false),
     [chat, setChat] = useState([]),
@@ -254,6 +262,15 @@ function App() {
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [chat]);
+  useEffect(() => {
+    const updateFullscreen = () => {
+      const stage = stageRef.current;
+      setFullscreen(!!stage && document.fullscreenElement === stage);
+    };
+    document.addEventListener("fullscreenchange", updateFullscreen);
+    return () =>
+      document.removeEventListener("fullscreenchange", updateFullscreen);
+  }, []);
 
   function enter(event) {
     event.preventDefault();
@@ -486,7 +503,19 @@ function App() {
             )}
             <div className="room-grid">
               <section className="watch-column">
-                <div className="player" ref={stageRef}>
+                <div
+                  className="player"
+                  ref={stageRef}
+                  role="region"
+                  aria-label="Movie player"
+                  {...getPlayerSurfaceProps({
+                    canControl,
+                    desired: state.desired,
+                    time,
+                    duration: state.duration,
+                    control,
+                  })}
+                >
                   <video
                     ref={videoRef}
                     playsInline
@@ -598,20 +627,37 @@ function App() {
                     >
                       {muted ? <VolumeX size={19} /> : <Volume2 size={19} />}
                     </button>
+                    <input
+                      className="volume"
+                      type="range"
+                      aria-label="Volume locally"
+                      min="0"
+                      max="1"
+                      step="0.01"
+                      value={muted ? 0 : volume}
+                      onChange={(event) => {
+                        const video = videoRef.current;
+                        setPlayerVolume(video, Number(event.target.value));
+                        setVolume(video.volume);
+                        setMuted(video.muted);
+                      }}
+                    />
                     <button
                       className="icon-control"
-                      aria-label="Full screen"
+                      aria-label={
+                        fullscreen ? "Exit fullscreen" : "Enter fullscreen"
+                      }
                       onClick={() =>
-                        stageRef.current
-                          ?.requestFullscreen?.()
-                          .catch(() =>
-                            setError(
-                              "Full screen is not available in this browser.",
-                            ),
-                          )
+                        togglePlayerFullscreen(stageRef.current).catch(() =>
+                          setError("Could not change fullscreen mode."),
+                        )
                       }
                     >
-                      <Maximize size={18} />
+                      {fullscreen ? (
+                        <Minimize size={18} />
+                      ) : (
+                        <Maximize size={18} />
+                      )}
                     </button>
                   </div>
                 </div>

@@ -471,6 +471,10 @@ footer svg {
   border-radius: 9px;
   border: 1px solid var(--border);
 }
+.player:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .player video {
   width: 100%;
   height: calc(100% - 52px);
@@ -555,6 +559,10 @@ footer svg {
   accent-color: var(--accent);
   height: 3px;
   cursor: pointer;
+}
+.player-controls .volume {
+  flex: 0 0 auto;
+  width: clamp(2.25rem, 7vw, 5rem);
 }
 .playback-state {
   display: flex;
