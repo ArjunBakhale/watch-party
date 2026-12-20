@@ -60,6 +60,17 @@ test('capacity, seat ownership, expiry, and token secrecy', () => {
   s.rooms.disconnect(s.room, s.second); s.advance(61000); assert.doesNotThrow(() => s.rooms.join(s.room.id, null, 'New partner'));
   s.room.members.forEach(m => s.rooms.disconnect(s.room, m)); s.advance(7_200_001); s.rooms.prune(); assert.equal(s.rooms.rooms.size, 0);
 });
+test('empty rooms cannot exhaust the global quota or displace active rooms', () => {
+  const rooms = new Rooms();
+  const active = rooms.create(2); rooms.join(active.id, null, 'Viewer');
+  const vacant = rooms.create(2);
+  const replacement = rooms.create(2);
+  assert.equal(rooms.rooms.size, 2);
+  assert.ok(rooms.rooms.has(active.id));
+  assert.ok(!rooms.rooms.has(vacant.id));
+  rooms.join(replacement.id, null, 'Other viewer');
+  assert.throws(() => rooms.create(2), /busy/);
+});
 test('media and seek validation reject unsafe or malformed inputs', () => {
   for (const url of ['javascript:alert(1)', 'http://example.org/v.mp4', 'https://user:password@example.org/movie.mp4', 'not a url']) assert.throws(() => validateMedia({ type: 'url', url }));
   assert.equal(validateMedia({ type: 'url', url: 'https://example.org/a.mp4' }).type, 'url');

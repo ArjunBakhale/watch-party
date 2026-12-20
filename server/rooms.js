@@ -7,7 +7,14 @@ export const positionAt = (room, now = Date.now()) => Math.min(
 
 export class Rooms {
   constructor(now = Date.now) { this.rooms = new Map(); this.now = now; }
-  create() {
+  create(capacity = 2000) {
+    // Reclaim an unoccupied room before enforcing the global memory bound.
+    // Repeated create/disconnect calls must not reserve the entire quota for two hours.
+    if (this.rooms.size >= capacity) {
+      const vacant = [...this.rooms].find(([, candidate]) => !candidate.members.some(m => m.connected));
+      if (vacant) this.rooms.delete(vacant[0]);
+      else throw new Error('The cinema is busy. Please try again later.');
+    }
     const id = randomBytes(9).toString('base64url');
     const room = { id, members: [], media: null, revision: 0, sequence: 0, position: 0, anchor: this.now(), playing: false, desired: false, duration: null, updated: this.now() };
     this.rooms.set(id, room);

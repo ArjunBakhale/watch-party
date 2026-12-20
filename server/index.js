@@ -29,7 +29,6 @@ export function createApp() {
       try {
         if (joined) throw new Error('Already in a room.');
         if (typeof input?.name !== 'string' || !input.name.trim()) throw new Error('Tell us your name first.');
-        if (!input.room && rooms.rooms.size >= 2000) throw new Error('The cinema is busy. Please try again later.');
         const roomId = input.room || rooms.create().id;
         joined = rooms.join(roomId, input.token, input.name.trim());
         socket.join(roomId);
