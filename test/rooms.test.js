@@ -46,6 +46,13 @@ test('media changes invalidate readiness and stale status reports', () => {
   s.rooms.status(s.room, s.first, { revision: 1, ready: true, duration: 120 });
   assert.equal(s.first.ready, false); assert.equal(s.room.position, 0); assert.equal(s.room.desired, false);
 });
+test('play from the end restarts both viewers at zero', () => {
+  const s = setup(); s.ready(s.first); s.ready(s.second);
+  s.rooms.control(s.room, 'seek', 120);
+  s.rooms.control(s.room, 'play');
+  assert.equal(s.room.position, 0);
+  assert.equal(s.room.playing, true);
+});
 test('capacity, seat ownership, expiry, and token secrecy', () => {
   const s = setup(); assert.throws(() => s.rooms.join(s.room.id, null, 'Third'), /two seats/);
   assert.throws(() => s.rooms.join(s.room.id, s.first.token, 'Duplicate'), /another tab/);

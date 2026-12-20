@@ -78,6 +78,7 @@ export class Rooms {
       room.position = positionAt(room, now);
       room.playing = false;
     }
+    if (action === 'play' && room.duration && room.position >= room.duration - 0.05) room.position = 0;
     this.reconcile(room);
   }
   disconnect(room, member) {
