@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { io } from "socket.io-client";
 import Hls from "hls.js";
-import { pausePlayback } from "./playback.js";
+import { pausePlayback, playbackStatus } from "./playback.js";
 import { createRoomLiveness, ROOM_ACK_TIMEOUT_MS } from "./room-liveness.js";
 import "@devin/ds-kit/styles.css";
 import "./style.css";
@@ -71,6 +71,7 @@ function App() {
   const offset = useRef(0),
     clockBest = useRef(Infinity),
     statusRef = useRef(""),
+    mediaRevisionRef = useRef(null),
     preparing = useRef(false);
   const joinName = useRef("");
   const livenessRef = useRef(null);
@@ -90,16 +91,14 @@ function App() {
     const current = stateRef.current,
       video = videoRef.current;
     if (!current || !hasFreshRoom() || !video) return;
-    const info = {
-      revision: current.revision,
-      ready:
-        unlockedRef.current &&
-        video.readyState >= 3 &&
-        Number.isFinite(video.duration),
-      buffering: unlockedRef.current && video.readyState < 3,
-      duration: Number.isFinite(video.duration) ? video.duration : null,
-      ...changes,
-    };
+    const info = playbackStatus(
+      video,
+      current.revision,
+      mediaRevisionRef.current,
+      unlockedRef.current,
+      changes,
+    );
+    if (!info) return;
     const key = JSON.stringify(info);
     if (key !== statusRef.current) {
       statusRef.current = key;
@@ -191,6 +190,7 @@ function App() {
     statusRef.current = "";
     let hls;
     if (source) {
+      mediaRevisionRef.current = state?.revision;
       if (/\.m3u8(?:[?#]|$)/i.test(source) && Hls.isSupported()) {
         hls = new Hls({ enableWorker: true });
         hls.loadSource(source);
@@ -212,6 +212,7 @@ function App() {
       video.load();
     }
     return () => {
+      mediaRevisionRef.current = null;
       hls?.destroy();
       video.pause();
       video.removeAttribute("src");

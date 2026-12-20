@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pausePlayback } from "../src/playback.js";
+import { pausePlayback, playbackStatus } from "../src/playback.js";
 
 function player() {
   return {
@@ -31,4 +31,16 @@ test("a rejoined viewer follows the fresh shared pause and seek position", () =>
   assert.equal(video.currentTime, 42);
   assert.equal(video.paused, true);
   assert.equal(video.playbackRate, 1);
+});
+
+test("a fresh room revision cannot report readiness from the previous video or a missing copy", () => {
+  const video = { ...player(), duration: 5752 };
+  assert.equal(playbackStatus(video, 2, 1, true), null);
+  assert.equal(playbackStatus(video, 2, null, true, { ready: true }), null);
+  assert.deepEqual(playbackStatus(video, 2, 2, false), {
+    revision: 2, ready: false, buffering: false, duration: 5752,
+  });
+  assert.deepEqual(playbackStatus(video, 2, 2, true), {
+    revision: 2, ready: true, buffering: false, duration: 5752,
+  });
 });
