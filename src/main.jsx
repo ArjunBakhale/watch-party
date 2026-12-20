@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { io } from "socket.io-client";
 import Hls from "hls.js";
+import { syncPlayback, isBufferedSeek } from "./playback.js";
 import "@devin/ds-kit/styles.css";
 import "./style.css";
 
@@ -69,9 +70,12 @@ function App() {
     statusRef = useRef(""),
     preparing = useRef(false);
   const joinName = useRef("");
+  const playbackTick = useRef(() => {}),
+    bufferingTimer = useRef(null);
 
   function applyState(next) {
     stateRef.current = next;
+    playbackTick.current();
     setState(next);
     initialRoom.current = next.id;
     history.replaceState(null, "", `?room=${encodeURIComponent(next.id)}`);
@@ -95,6 +99,27 @@ function App() {
       statusRef.current = key;
       socket.emit("status", info);
     }
+  }
+  function settled() {
+    clearTimeout(bufferingTimer.current);
+    bufferingTimer.current = null;
+    reportStatus();
+  }
+  function waiting() {
+    const video = videoRef.current;
+    if (!video || !unlockedRef.current) return;
+    if (isBufferedSeek(video)) {
+      // Cached seeks briefly drop readyState in both browsers. A genuine long
+      // decode/seek wait must still pause the other viewer, even with data cached.
+      if (bufferingTimer.current === null)
+        bufferingTimer.current = setTimeout(() => {
+          bufferingTimer.current = null;
+          if (video.seeking || video.readyState < 3)
+            reportStatus({ ready: true, buffering: true });
+        }, 200);
+      return;
+    }
+    reportStatus({ ready: true, buffering: true });
   }
   useEffect(() => {
     function join() {
@@ -165,6 +190,8 @@ function App() {
     const video = videoRef.current;
     if (!video) return;
     video.pause();
+    clearTimeout(bufferingTimer.current);
+    bufferingTimer.current = null;
     setMetadata(false);
     setMediaError("");
     setUnlocked(false);
@@ -207,49 +234,37 @@ function App() {
   );
 
   useEffect(() => {
+    let startTimer;
     const tick = () => {
+      clearTimeout(startTimer);
       const video = videoRef.current,
         current = stateRef.current;
       if (!video || !current || preparing.current) return;
-      if (!socket.connected || !current.playing || !unlockedRef.current) {
-        if (!video.paused) video.pause();
-        if (
-          video.readyState >= 1 &&
-          Math.abs(video.currentTime - current.position) > 0.15
-        )
-          video.currentTime = current.position;
-        video.playbackRate = 1;
-      } else {
-        const serverNow = Date.now() + offset.current;
-        const target =
-          current.position + Math.max(0, serverNow - current.anchor) / 1000;
-        if (serverNow < current.anchor) {
-          if (!video.paused) video.pause();
-          return;
-        }
-        if (video.readyState >= 1 && Math.abs(video.currentTime - target) > 0.4)
-          video.currentTime = Math.min(target, video.duration || target);
-        else
-          video.playbackRate =
-            Math.abs(target - video.currentTime) > 0.08
-              ? target > video.currentTime
-                ? 1.03
-                : 0.97
-              : 1;
-        if (video.paused && !video.ended)
-          video.play().catch(() => {
-            unlockedRef.current = false;
-            setUnlocked(false);
-            setMediaError(
-              "Your browser needs a click. Select “Ready to watch” to enable playback.",
-            );
-            reportStatus({ ready: false, buffering: false });
-          });
-      }
+      const delay = syncPlayback(
+        video,
+        current,
+        Date.now() + offset.current,
+        socket.connected && unlockedRef.current,
+        () => {
+          unlockedRef.current = false;
+          setUnlocked(false);
+          setMediaError(
+            "Your browser needs a click. Select “Ready to watch” to enable playback.",
+          );
+          reportStatus({ ready: false, buffering: false });
+        },
+      );
+      if (delay !== null) startTimer = setTimeout(tick, Math.max(1, delay));
       setTime(video.currentTime || 0);
     };
+    playbackTick.current = tick;
     const interval = setInterval(tick, 100);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      clearTimeout(startTimer);
+      clearTimeout(bufferingTimer.current);
+      playbackTick.current = () => {};
+    };
   }, []);
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -496,20 +511,10 @@ function App() {
                       setMetadata(true);
                       reportStatus();
                     }}
-                    onCanPlay={() => reportStatus({ buffering: false })}
-                    onWaiting={() =>
-                      reportStatus({
-                        ready: unlockedRef.current,
-                        buffering: unlockedRef.current,
-                      })
-                    }
-                    onSeeking={() =>
-                      reportStatus({
-                        ready: unlockedRef.current,
-                        buffering: unlockedRef.current,
-                      })
-                    }
-                    onSeeked={() => reportStatus()}
+                    onCanPlay={settled}
+                    onWaiting={waiting}
+                    onSeeking={waiting}
+                    onSeeked={settled}
                     onEnded={() => control("pause")}
                     onError={() => {
                       if (source) {

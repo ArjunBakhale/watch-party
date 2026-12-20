@@ -1,0 +1,83 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { syncPlayback, isBufferedSeek } from "../src/playback.js";
+
+function video(position = 10) {
+  return {
+    currentTime: position,
+    duration: 120,
+    readyState: 4,
+    paused: true,
+    ended: false,
+    seeking: false,
+    playbackRate: 1,
+    pause() {
+      this.paused = true;
+    },
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    },
+    buffered: { length: 1, start: () => 0, end: () => 120 },
+  };
+}
+const paused = { position: 10.1, anchor: 1000, playing: false };
+
+test("a paused 0.1-second seek lands, including after a small pause drift", () => {
+  const media = video(10);
+  syncPlayback(media, paused, 1000, true);
+  assert.equal(media.currentTime, 10.1);
+  media.paused = false;
+  media.currentTime = 10.182;
+  syncPlayback(media, paused, 1000, true);
+  assert.equal(media.paused, true);
+  assert.equal(media.currentTime, 10.1);
+});
+
+test("prepare seeks during the shared start window, not after it", () => {
+  const media = video(1);
+  const state = { position: 60, anchor: 1450, playing: true };
+  assert.equal(syncPlayback(media, state, 1000, true), 450);
+  assert.equal(media.currentTime, 60);
+  assert.equal(media.paused, true);
+  syncPlayback(media, state, 1450, true);
+  assert.equal(media.paused, false);
+});
+
+test("do not retarget an in-flight seek while the playing target advances", () => {
+  const media = video(60);
+  media.seeking = true;
+  syncPlayback(
+    media,
+    { position: 60, anchor: 1000, playing: true },
+    2000,
+    true,
+  );
+  assert.equal(media.currentTime, 60);
+});
+
+test("cached correction seeks do not gate, but real missing media still does", () => {
+  const media = video();
+  media.seeking = true;
+  media.readyState = 1;
+  assert.equal(isBufferedSeek(media), true);
+  media.buffered.end = () => 10.1;
+  assert.equal(isBufferedSeek(media), false);
+  media.buffered.end = () => 120;
+  media.seeking = false;
+  assert.equal(isBufferedSeek(media), false);
+});
+
+test("disconnect and locked playback pause locally and restore normal rate", () => {
+  const media = video();
+  media.paused = false;
+  media.playbackRate = 1.03;
+  syncPlayback(
+    media,
+    { position: 10, anchor: 1000, playing: true },
+    2000,
+    false,
+  );
+  assert.equal(media.paused, true);
+  assert.equal(media.playbackRate, 1);
+});
