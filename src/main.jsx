@@ -634,7 +634,7 @@ function App() {
                     <Wifi size={13} />
                     {latency === null
                       ? "Connecting"
-                      : `${latency} ms round trip`}
+                      : `${Math.round(latency)} ms round trip`}
                   </span>
                 </div>
                 {mediaError && (
