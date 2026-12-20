@@ -349,7 +349,10 @@ function App() {
     });
   }
   function selectFile(event) {
-    if (!hasFreshRoom()) return;
+    if (!hasFreshRoom()) {
+      event.target.value = "";
+      return;
+    }
     const file = event.target.files?.[0];
     if (!file) return;
     setLocalFile({ url: URL.createObjectURL(file), name: file.name });
