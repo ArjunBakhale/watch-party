@@ -32,6 +32,7 @@ import {
   setPlayerVolume,
   togglePlayerFullscreen,
 } from "./player-controls.js";
+import { pausePlayback } from "./playback.js";
 import "@devin/ds-kit/styles.css";
 import "./style.css";
 
@@ -220,13 +221,7 @@ function App() {
         current = stateRef.current;
       if (!video || !current || preparing.current) return;
       if (!socket.connected || !current.playing || !unlockedRef.current) {
-        if (!video.paused) video.pause();
-        if (
-          video.readyState >= 1 &&
-          Math.abs(video.currentTime - current.position) > 0.15
-        )
-          video.currentTime = current.position;
-        video.playbackRate = 1;
+        pausePlayback(video, current.position);
       } else {
         const serverNow = Date.now() + offset.current;
         const target =

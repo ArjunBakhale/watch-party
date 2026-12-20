@@ -5,6 +5,7 @@ import {
   setPlayerVolume,
   togglePlayerFullscreen,
 } from "../src/player-controls.js";
+import { pausePlayback } from "../src/playback.js";
 
 function player(overrides = {}) {
   const commands = [];
@@ -84,6 +85,32 @@ test("holding a seek arrow does not queue duplicate shared seeks", () => {
     assert.equal(press(key), true);
     assert.deepEqual(commands, [["seek", position], ["seek", position]]);
   }
+});
+
+test("a paused movie applies a one-step timeline seek in either direction", () => {
+  const video = { paused: true, readyState: 4, currentTime: 9.8 };
+  pausePlayback(video, 9.9);
+  assert.equal(video.currentTime, 9.9);
+  pausePlayback(video, 9.8);
+  assert.equal(video.currentTime, 9.8);
+});
+
+test("paused playback does not keep seeking when video time is rounded", () => {
+  let time = 9.8;
+  const writes = [];
+  const video = {
+    paused: true,
+    readyState: 4,
+    get currentTime() {
+      return time;
+    },
+    set currentTime(position) {
+      writes.push(position);
+      time = Math.round(position * 500) / 500;
+    },
+  };
+  for (let tick = 0; tick < 3; tick++) pausePlayback(video, 9.901);
+  assert.deepEqual(writes, [9.901]);
 });
 
 test("player shortcuts leave native controls and modifier keys alone", () => {
