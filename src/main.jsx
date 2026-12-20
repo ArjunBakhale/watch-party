@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { io } from "socket.io-client";
 import Hls from "hls.js";
-import { syncPlayback, isBufferedSeek } from "./playback.js";
+import { syncPlayback, reportBuffering } from "./playback.js";
 import "@devin/ds-kit/styles.css";
 import "./style.css";
 
@@ -110,18 +110,11 @@ function App() {
   function waiting() {
     const video = videoRef.current;
     if (!video || !unlockedRef.current) return;
-    if (isBufferedSeek(video)) {
-      // Cached seeks briefly drop readyState in both browsers. A genuine long
-      // decode/seek wait must still pause the other viewer, even with data cached.
-      if (bufferingTimer.current === null)
-        bufferingTimer.current = setTimeout(() => {
-          bufferingTimer.current = null;
-          if (video.seeking || video.readyState < 3)
-            reportStatus({ ready: true, buffering: true });
-        }, 200);
-      return;
-    }
-    reportStatus({ ready: true, buffering: true });
+    clearTimeout(bufferingTimer.current);
+    bufferingTimer.current = reportBuffering(video, () => {
+      bufferingTimer.current = null;
+      reportStatus({ ready: true, buffering: true });
+    });
   }
   useEffect(() => {
     function join() {

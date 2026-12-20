@@ -54,6 +54,18 @@ export function isBufferedSeek(video) {
   }
   return false;
 }
+
+export function reportBuffering(video, report, schedule = setTimeout) {
+  if (!isBufferedSeek(video)) {
+    report();
+    return null;
+  }
+  return schedule(() => {
+    if (video.seeking || video.readyState < 3) report();
+    // A cached Firefox decoder correction can exceed 200ms without missing data.
+    // Let it settle locally; still gate a persistent decode stall after one second.
+  }, 1000);
+}
 export function pausePlayback(video, position, connected, tolerance = 0.15) {
   if (!video.paused) video.pause();
   // The last snapshot may only contain the original play anchor while offline.

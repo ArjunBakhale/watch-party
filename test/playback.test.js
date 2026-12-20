@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { syncPlayback, isBufferedSeek } from "../src/playback.js";
+import {
+  syncPlayback,
+  isBufferedSeek,
+  reportBuffering,
+} from "../src/playback.js";
 
 function video(position = 10) {
   return {
@@ -79,6 +83,42 @@ test("cached correction seeks do not gate, but real missing media still does", (
   media.buffered.end = () => 120;
   media.seeking = false;
   assert.equal(isBufferedSeek(media), false);
+});
+
+test("cached decoder seeks get a grace window; missing data gates immediately", () => {
+  const media = video();
+  media.seeking = true;
+  media.readyState = 1;
+  let elapsed = 0,
+    buffered = false;
+  const tasks = [];
+  const schedule = (fn, delay) => tasks.push({ fn, at: elapsed + delay });
+  const advance = (ms) => {
+    elapsed += ms;
+    for (const task of tasks.splice(0)) {
+      if (task.at <= elapsed) task.fn();
+      else tasks.push(task);
+    }
+  };
+  const report = () => {
+    buffered = true;
+  };
+  reportBuffering(media, report, schedule);
+  advance(250);
+  assert.equal(buffered, false);
+  media.seeking = false;
+  media.readyState = 4;
+  advance(750);
+  assert.equal(buffered, false);
+  media.seeking = true;
+  media.readyState = 1;
+  reportBuffering(media, report, schedule);
+  advance(1000);
+  assert.equal(buffered, true);
+  buffered = false;
+  media.buffered.end = () => 10.1;
+  reportBuffering(media, report, schedule);
+  assert.equal(buffered, true);
 });
 
 test("disconnect and locked playback pause locally and restore normal rate", () => {
