@@ -6,16 +6,12 @@ export function syncPlayback(
   serverNow,
   enabled,
   onBlocked = () => {},
+  connected = true,
 ) {
-  const scheduled = enabled && current.playing && serverNow < current.anchor;
-  if (!enabled || !current.playing || scheduled) {
-    if (!video.paused) video.pause();
-    if (
-      video.readyState >= 1 &&
-      Math.abs(video.currentTime - current.position) > 0.005
-    )
-      video.currentTime = current.position;
-    video.playbackRate = 1;
+  const scheduled =
+    connected && enabled && current.playing && serverNow < current.anchor;
+  if (!connected || !enabled || !current.playing || scheduled) {
+    pausePlayback(video, current.position, connected, 0.005);
     return scheduled ? current.anchor - serverNow : null;
   } else {
     // Let the decoder finish the requested seek instead of moving its target
@@ -57,4 +53,16 @@ export function isBufferedSeek(video) {
       return true;
   }
   return false;
+}
+export function pausePlayback(video, position, connected, tolerance = 0.15) {
+  if (!video.paused) video.pause();
+  // The last snapshot may only contain the original play anchor while offline.
+  if (
+    connected &&
+    video.readyState >= 1 &&
+    Math.abs(video.currentTime - position) > tolerance
+  ) {
+    video.currentTime = position;
+  }
+  video.playbackRate = 1;
 }

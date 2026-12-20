@@ -34,6 +34,7 @@ setTheme("dark");
 const DEMO =
   "https://media.w3.org/2010/05/bunny/trailer.mp4?same-scene-browser-qa=1";
 const socket = io({ autoConnect: false });
+const CONNECTION_ERROR = "Connection interrupted. Reconnecting…";
 const formatTime = (seconds) => {
   if (!Number.isFinite(seconds)) return "0:00";
   const s = Math.max(0, Math.floor(seconds));
@@ -48,6 +49,7 @@ function App() {
     memberRef = useRef(null);
   const [connected, setConnected] = useState(false),
     [joining, setJoining] = useState(false);
+  const joinedRef = useRef(false);
   const [error, setError] = useState(""),
     [mediaError, setMediaError] = useState("");
   const [url, setUrl] = useState(""),
@@ -83,7 +85,7 @@ function App() {
   function reportStatus(changes = {}) {
     const current = stateRef.current,
       video = videoRef.current;
-    if (!current || !socket.connected || !video) return;
+    if (!current || !joinedRef.current || !video) return;
     const info = {
       revision: current.revision,
       ready:
@@ -123,7 +125,6 @@ function App() {
   }
   useEffect(() => {
     function join() {
-      setConnected(true);
       statusRef.current = "";
       clockBest.current = Infinity;
       socket.emit(
@@ -144,11 +145,17 @@ function App() {
           memberRef.current = result.memberId;
           setMemberId(result.memberId);
           applyState(result.state);
+          joinedRef.current = true;
+          setConnected(true);
+          setError((previous) =>
+            previous === CONNECTION_ERROR ? "" : previous,
+          );
           reportStatus();
         },
       );
     }
     function disconnect() {
+      joinedRef.current = false;
       setConnected(false);
       videoRef.current?.pause();
       statusRef.current = "";
@@ -160,7 +167,7 @@ function App() {
       setChat((previous) => [...previous.slice(-99), msg]),
     );
     socket.on("connect_error", () => {
-      setError("Connection interrupted. Reconnecting…");
+      setError(CONNECTION_ERROR);
       setJoining(false);
     });
     const clock = () => {
@@ -244,7 +251,7 @@ function App() {
         video,
         current,
         Date.now() + offset.current,
-        socket.connected && unlockedRef.current,
+        unlockedRef.current,
         () => {
           unlockedRef.current = false;
           setUnlocked(false);
@@ -253,6 +260,7 @@ function App() {
           );
           reportStatus({ ready: false, buffering: false });
         },
+        joinedRef.current,
       );
       if (delay !== null) startTimer = setTimeout(tick, Math.max(1, delay));
       setTime(video.currentTime || 0);
@@ -329,6 +337,10 @@ function App() {
   }
   const me = state?.members.find((m) => m.id === memberId);
   const partner = state?.members.find((m) => m.id !== memberId);
+  // The partner's file selection resets the shared media revision. Do not ask
+  // for readiness until both copies have loaded, only to clear that click.
+  const waitingForCopy = state?.media?.type === "local" && !partner?.duration;
+  const playQueued = state?.desired && !state.playing;
   const canControl = connected && !!state?.media && unlocked;
   const currentTitle =
     state?.media?.type === "local"
@@ -336,7 +348,7 @@ function App() {
       : state?.media?.title;
   const status = !connected
     ? "Reconnecting — playback paused"
-    : state?.gate ||
+    : (playQueued ? `Play queued — ${state.gate}` : state?.gate) ||
       (state?.playing ? "Watching in sync" : "Ready when you are");
 
   return (
@@ -366,22 +378,41 @@ function App() {
           </div>
         </header>
         {!state ? (
-          <main className="landing">
+          <main className={`landing${initialRoom.current ? " invited" : ""}`}>
             <section className="landing-copy">
               <p className="eyebrow">
-                <span /> MOVIE NIGHT, NO DISTANCE
+                <span />
+                {initialRoom.current
+                  ? "YOUR INVITATION"
+                  : "MOVIE NIGHT, NO DISTANCE"}
               </p>
               <h1>
-                Your place.
-                <br />
-                Their place.
-                <br />
-                <em>Same scene.</em>
+                {initialRoom.current ? (
+                  <>
+                    Your seat
+                    <br />
+                    <em>is saved.</em>
+                  </>
+                ) : (
+                  <>
+                    Your place.
+                    <br />
+                    Their place.
+                    <br />
+                    <em>Same scene.</em>
+                  </>
+                )}
               </h1>
               <p className="intro">
-                For the nights you can’t share a couch.
-                <br />
-                Press play together. Stay in the moment.
+                {initialRoom.current ? (
+                  "Join your person’s movie night. Pick a name to take your seat."
+                ) : (
+                  <>
+                    For the nights you can’t share a couch.
+                    <br />
+                    Press play together. Stay in the moment.
+                  </>
+                )}
               </p>
               <form className="entry-form" onSubmit={enter}>
                 <label htmlFor="name">What should we call you?</label>
@@ -527,43 +558,102 @@ function App() {
                     aria-label="Shared movie"
                   />
                   {!source && (
-                    <div className="player-empty">
+                    <div
+                      className={`player-empty${state.media?.type === "local" ? " needs-copy" : ""}`}
+                    >
                       <div className="film-icon">
                         <Clapperboard size={35} />
                       </div>
-                      <h2>The best seat is next to you.</h2>
+                      <h2>
+                        {state.media?.type === "local"
+                          ? "Bring your copy."
+                          : "The best seat is next to you."}
+                      </h2>
                       <p>
                         {state.media?.type === "local"
                           ? "Choose the same movie file on your device."
                           : "Add a movie below. We’ll take care of the timing."}
                       </p>
-                      <span>YOUR MOVIE GOES HERE</span>
+                      {state.media?.type === "local" ? (
+                        <Button
+                          onClick={() => fileRef.current?.click()}
+                          disabled={!connected}
+                        >
+                          <FileVideo size={17} />
+                          Choose your copy
+                        </Button>
+                      ) : (
+                        <span>YOUR MOVIE GOES HERE</span>
+                      )}
                     </div>
                   )}
                   {source && !unlocked && (
                     <div className="ready-overlay">
-                      <Button onClick={ready} disabled={!metadata}>
-                        {metadata ? (
+                      <Button
+                        onClick={ready}
+                        disabled={!metadata || waitingForCopy || !connected}
+                      >
+                        {metadata && !waitingForCopy ? (
                           <Play size={17} />
                         ) : (
                           <LoaderCircle className="spin" size={17} />
                         )}{" "}
-                        {metadata ? "Ready to watch" : "Loading your video…"}
+                        {!metadata
+                          ? "Loading your video…"
+                          : waitingForCopy
+                            ? "Waiting for their copy…"
+                            : "Ready to watch"}
                       </Button>
-                      <p>One click to enable playback on this device.</p>
+                      <p>
+                        {!metadata
+                          ? "Getting your video ready on this device."
+                          : waitingForCopy
+                            ? "Your copy is loaded. Once they choose theirs, you can both get ready."
+                            : playQueued
+                              ? "Play is queued. Your click starts the movie for both of you."
+                              : state.media?.type === "local"
+                                ? "Both copies loaded. Each click Ready, then press Play together."
+                                : "This link loads for both of you. Each click Ready, then press Play together."}
+                      </p>
                     </div>
                   )}
                   {source && unlocked && state.gate && (
                     <div className="waiting-pill">
                       <LoaderCircle size={14} className="spin" />
-                      {state.gate}
+                      <span>
+                        {playQueued ? "Play queued" : state.gate}
+                        {playQueued && (
+                          <small>
+                            The movie starts when both of you are ready.
+                          </small>
+                        )}
+                      </span>
+                      {playQueued && (
+                        <button
+                          className="cancel-queue"
+                          onClick={() => control("pause")}
+                        >
+                          Cancel queued play
+                        </button>
+                      )}
                     </div>
                   )}
                   <div className="player-controls">
                     <button
                       className="icon-control main-play"
                       aria-label={
-                        state.desired ? "Pause together" : "Play together"
+                        playQueued
+                          ? "Cancel queued play"
+                          : state.desired
+                            ? "Pause together"
+                            : "Play together"
+                      }
+                      title={
+                        playQueued
+                          ? "Cancel queued play"
+                          : state.desired
+                            ? "Pause together"
+                            : "Play together"
                       }
                       disabled={!canControl}
                       onClick={() => control(state.desired ? "pause" : "play")}
@@ -726,8 +816,8 @@ function App() {
                   />
                   <p className="source-note">
                     {state.media?.type === "local"
-                      ? "Each viewer loads the same cut. Your files stay on your own devices."
-                      : "Use a direct, non-DRM video link you have permission to watch. Not a webpage link. On-demand HLS needs CORS."}
+                      ? "Both choose the same cut before clicking Ready. Replacing either copy resets readiness and the timeline. Files stay on your devices."
+                      : "Load a link once for both viewers. Use a direct video URL, not a webpage. No DRM; on-demand HLS needs CORS."}
                   </p>
                 </section>
                 <p className="together-note">
