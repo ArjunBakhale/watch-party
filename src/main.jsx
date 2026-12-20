@@ -27,6 +27,7 @@ import {
 import { io } from "socket.io-client";
 import Hls from "hls.js";
 import { pausePlayback } from "./playback.js";
+import { createRoomLiveness, ROOM_ACK_TIMEOUT_MS } from "./room-liveness.js";
 import "@devin/ds-kit/styles.css";
 import "./style.css";
 
@@ -72,6 +73,12 @@ function App() {
     statusRef = useRef(""),
     preparing = useRef(false);
   const joinName = useRef("");
+  const livenessRef = useRef(null);
+  const liveness = (livenessRef.current ??= createRoomLiveness());
+
+  function hasFreshRoom() {
+    return joinedRef.current && socket.connected && liveness.isFresh();
+  }
 
   function applyState(next) {
     stateRef.current = next;
@@ -82,7 +89,7 @@ function App() {
   function reportStatus(changes = {}) {
     const current = stateRef.current,
       video = videoRef.current;
-    if (!current || !joinedRef.current || !video) return;
+    if (!current || !hasFreshRoom() || !video) return;
     const info = {
       revision: current.revision,
       ready:
@@ -101,6 +108,9 @@ function App() {
   }
   useEffect(() => {
     function join() {
+      joinedRef.current = false;
+      liveness.invalidate();
+      const acknowledge = liveness.startAcknowledgment();
       statusRef.current = "";
       clockBest.current = Infinity;
       socket.emit(
@@ -120,7 +130,7 @@ function App() {
           sessionStorage.setItem(`seat:${result.state.id}`, result.token);
           memberRef.current = result.memberId;
           setMemberId(result.memberId);
-          applyState(result.state);
+          if (acknowledge() || !stateRef.current) applyState(result.state);
           joinedRef.current = true;
           setConnected(true);
           setError((previous) => previous === CONNECTION_ERROR ? "" : previous);
@@ -130,13 +140,16 @@ function App() {
     }
     function disconnect() {
       joinedRef.current = false;
+      liveness.invalidate();
       setConnected(false);
       videoRef.current?.pause();
       statusRef.current = "";
     }
     socket.on("connect", join);
     socket.on("disconnect", disconnect);
-    socket.on("state", applyState);
+    socket.on("state", (next) => {
+      if (hasFreshRoom()) applyState(next);
+    });
     socket.on("chat", (msg) =>
       setChat((previous) => [...previous.slice(-99), msg]),
     );
@@ -213,12 +226,28 @@ function App() {
   );
 
   useEffect(() => {
+    const requestSnapshot = (reply) =>
+      socket.timeout(ROOM_ACK_TIMEOUT_MS).emit("snapshot", null, reply);
+    const acceptSnapshot = (next) => {
+      applyState(next);
+      reportStatus();
+    };
     const tick = () => {
+      const fresh =
+        joinedRef.current &&
+        socket.connected &&
+        liveness.tick(requestSnapshot, acceptSnapshot);
       const video = videoRef.current,
         current = stateRef.current;
-      if (!video || !current || preparing.current) return;
-      if (!joinedRef.current || !current.playing || !unlockedRef.current) {
-        pausePlayback(video, current.position, joinedRef.current);
+      if (!video || !current) return;
+      if (!fresh) {
+        pausePlayback(video, current.position, false);
+        setTime(video.currentTime || 0);
+        return;
+      }
+      if (preparing.current) return;
+      if (!current.playing || !unlockedRef.current) {
+        pausePlayback(video, current.position, true);
       } else {
         const serverNow = Date.now() + offset.current;
         const target =
@@ -238,6 +267,7 @@ function App() {
               : 1;
         if (video.paused && !video.ended)
           video.play().catch(() => {
+            if (!hasFreshRoom()) return;
             unlockedRef.current = false;
             setUnlocked(false);
             setMediaError(
@@ -282,7 +312,7 @@ function App() {
   }
   async function ready() {
     const video = videoRef.current;
-    if (!video || !metadata) return;
+    if (!video || !metadata || !hasFreshRoom()) return;
     preparing.current = true;
     setMediaError("");
     try {
@@ -300,7 +330,7 @@ function App() {
     }
   }
   function control(action, position) {
-    if (!connected) return;
+    if (!connected || !hasFreshRoom()) return;
     socket.emit("control", { action, position, revision: state.revision });
   }
   async function invite() {

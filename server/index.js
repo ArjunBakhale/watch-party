@@ -59,6 +59,9 @@ export function createApp() {
         ack({ error: error.message });
       }
     });
+    socket.on("snapshot", (_input, ack) => {
+      if (joined && typeof ack === "function") ack(rooms.snapshot(joined.room));
+    });
     socket.on("media", (input, ack) => {
       if (!joined) return;
       try {
