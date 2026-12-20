@@ -63,7 +63,12 @@ test("real clients share play, buffering, resume, seek, pause, and disconnect st
     await waiting;
     waiting = state(first, (value) => !value.desired);
     second.emit("control", { action: "pause", revision: 1 });
-    await waiting;
+    const paused = await waiting;
+    const refreshed = await event(first, "snapshot", null);
+    assert.equal(refreshed.sequence, paused.sequence);
+    assert.equal(refreshed.position, paused.position);
+    assert.equal(refreshed.playing, false);
+    assert.deepEqual(refreshed.members, paused.members);
     waiting = state(first, (value) => value.gate?.includes("other half"));
     second.disconnect();
     await waiting;

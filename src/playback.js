@@ -79,3 +79,15 @@ export function pausePlayback(video, position, connected, tolerance = 0.01) {
   }
   video.playbackRate = 1;
 }
+
+export function playbackStatus(video, revision, mediaRevision, unlocked, changes) {
+  if (revision !== mediaRevision) return null;
+  const duration = Number.isFinite(video.duration) ? video.duration : null;
+  return {
+    revision,
+    ready: unlocked && video.readyState >= 3 && duration !== null,
+    buffering: unlocked && video.readyState < 3,
+    duration,
+    ...changes,
+  };
+}
