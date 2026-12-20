@@ -9,7 +9,9 @@
     "start": "node server/index.js",
     "test": "node --test test/*.test.js"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "@devin/ds-kit": "file:vendor/devin-ds-kit.tgz",
     "express": "^4.21.2",
