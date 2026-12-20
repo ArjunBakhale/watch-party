@@ -24,7 +24,7 @@ For development, run `npm start` and `npm run dev` in separate terminals; Vite f
 
 ## Synchronization
 
-The Node server owns the timeline. Play and seek commands use a shared server timestamp with a 450 ms start window. Clients estimate clock offset from their lowest round-trip sample, correct large drift by seeking, and gently correct small drift with playback rate. Both viewers must be connected, have loaded matching-duration media, and explicitly enable playback.
+The Node server owns the timeline. Play and seek commands use a shared server timestamp with a 450 ms start window. Clients estimate clock offset from their lowest round-trip sample and correct drift over one second by seeking. Smaller timing differences are tolerated at native 1× speed rather than changing playback rate. Both viewers must be connected, have loaded matching-duration media, and explicitly enable playback.
 
 When either browser reports buffering, seeking, playback denial, or a disconnect, the server freezes the shared timeline. Once both are ready, it resumes automatically if play was requested. Pausing during a buffering wait cancels that pending resume. A dropped control connection also pauses locally immediately; the other viewer pauses when the server detects the disconnect (up to approximately 12 seconds for a silent network failure).
 

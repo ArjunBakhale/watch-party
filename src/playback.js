@@ -26,19 +26,14 @@ export function syncPlayback(
     const target =
       current.position + Math.max(0, serverNow - current.anchor) / 1000;
     const drift = target - video.currentTime;
+    // Matched Firefox/Chrome trials diverged at non-1x rates. Keep native
+    // movie speed instead of introducing that difference during correction.
+    if (video.playbackRate !== 1) video.playbackRate = 1;
     // Seeking costs a decoder restart. Repeating it for ordinary startup lag
     // prevents convergence, and can turn a cached correction into room buffering.
-    // Slew moderate drift instead; reserve hard seeks for a displaced timeline.
+    // Tolerate small differences; reserve seeks for a displaced timeline.
     if (video.readyState >= 1 && Math.abs(drift) > 1)
       video.currentTime = Math.min(target, video.duration || target);
-    else {
-      const rate =
-        Math.abs(drift) > 0.03
-          ? 1 + Math.max(-0.08, Math.min(0.08, drift * 0.5))
-          : 1;
-      if (Math.abs(video.playbackRate - rate) > 0.001)
-        video.playbackRate = rate;
-    }
     if (video.paused && !video.ended)
       video.play().catch((error) => {
         // pause()/load() intentionally cancel an outstanding play promise.
